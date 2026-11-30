@@ -15,6 +15,7 @@ import { CodigoInput } from "@/components/scanner/codigo-input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { PanelLista } from "@/components/ui/panel-lista";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toast";
@@ -25,8 +26,16 @@ interface ItemCompra {
   producto: Producto;
   cantidad: string;
   costo: string;
+  /** Precio de venta: el actual del producto, o "" si nunca se registró. */
+  precio: string;
   vencimiento: string; // yyyy-mm-dd o ""
 }
+
+/** Precio de venta inicial de una línea: vacío si el producto no tiene precio. */
+const precioInicial = (p: Producto) => (p.precio > 0 ? p.precio.toFixed(2) : "");
+
+/** ¿La línea cambia el precio de venta del producto? */
+const cambiaPrecio = (i: ItemCompra) => i.precio !== "" && Number(i.precio) !== i.producto.precio;
 
 let siguienteUid = 1;
 
@@ -36,6 +45,7 @@ function errorLinea(i: ItemCompra): string | null {
   const err = errorCantidad(Number(i.cantidad), i.producto.unidadMedida);
   if (err) return err;
   if (i.costo === "" || Number(i.costo) < 0) return "Falta el costo";
+  if (i.precio !== "" && !(Number(i.precio) > 0)) return "El precio de venta debe ser mayor a 0";
   return null;
 }
 
@@ -101,7 +111,14 @@ export function Compra() {
         );
       return [
         ...prev,
-        { uid: siguienteUid++, producto: p, cantidad: "1", costo: p.costo ? p.costo.toFixed(2) : "", vencimiento: "" },
+        {
+          uid: siguienteUid++,
+          producto: p,
+          cantidad: "1",
+          costo: p.costo ? p.costo.toFixed(2) : "",
+          precio: precioInicial(p),
+          vencimiento: "",
+        },
       ];
     });
     return null;
@@ -117,6 +134,10 @@ export function Compra() {
 
   const editar = (uid: number, cambios: Partial<ItemCompra>) =>
     setItems((prev) => prev.map((i) => (i.uid === uid ? { ...i, ...cambios } : i)));
+
+  /** El precio de venta es del producto: se copia a todas sus líneas (lotes). */
+  const editarPrecio = (productoId: number, precio: string) =>
+    setItems((prev) => prev.map((i) => (i.producto.id === productoId ? { ...i, precio } : i)));
 
   const onCodigo = (codigo: string) => {
     const p = productos.find((x) => x.codigoBarras === codigo);
@@ -150,10 +171,13 @@ export function Compra() {
             cantidad: Number(i.cantidad),
             costoUnit: Number(i.costo),
             ...(i.vencimiento && { fechaVencimiento: i.vencimiento }),
+            ...(cambiaPrecio(i) && { precioVenta: Number(i.precio) }),
           })),
         });
+        const conPrecioNuevo = new Set(items.filter(cambiaPrecio).map((i) => i.producto.id)).size;
         toast.exito(
-          `Compra #${compra.id} a ${nombreDe(proveedores, proveedor)} registrada: ${items.length} línea(s) por ${bs.format(Number(compra.total))}. El stock ya está actualizado.`,
+          `Compra #${compra.id} a ${nombreDe(proveedores, proveedor)} registrada: ${items.length} línea(s) por ${bs.format(Number(compra.total))}. El stock ya está actualizado` +
+            (conPrecioNuevo ? ` y se actualizó el precio de venta de ${conPrecioNuevo} producto(s).` : "."),
         );
         limpiar();
       } catch (e) {
@@ -300,8 +324,8 @@ export function Compra() {
                           <Trash2 />
                         </Button>
                       </div>
-                      {/* Celular: Cantidad y Costo arriba; Vence y "otro lote" abajo. */}
-                      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_1fr_1.3fr_auto]">
+                      {/* Cantidad y Costo arriba; Precio de venta y Vence (+ otro lote) abajo. */}
+                      <div className="grid grid-cols-2 items-end gap-2">
                         <label className="flex flex-col gap-1">
                           <span className="text-muted-foreground text-xs">{kg ? "Cantidad (kg)" : "Cantidad"}</span>
                           <Input
@@ -326,14 +350,30 @@ export function Compra() {
                             onChange={(e) => editar(i.uid, { costo: e.target.value })}
                           />
                         </label>
-                        <div className="col-span-2 flex items-end gap-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-muted-foreground text-xs">
+                            {kg ? "Precio venta / kg" : "Precio venta"}
+                          </span>
+                          <Input
+                            type="number"
+                            min={0.01}
+                            step="0.01"
+                            inputMode="decimal"
+                            placeholder="Sin precio"
+                            className="h-9 tabular-nums lg:h-8"
+                            value={i.precio}
+                            aria-invalid={errores[n] === "El precio de venta debe ser mayor a 0"}
+                            onChange={(e) => editarPrecio(p.id, e.target.value)}
+                          />
+                        </label>
+                        <div className="flex min-w-0 items-end gap-2">
                           <label className="flex min-w-0 flex-1 flex-col gap-1">
                             <span className="text-muted-foreground text-xs">Vence</span>
-                            <Input
-                              type="date"
+                            <CampoFecha
                               className="h-9 lg:h-8"
                               value={i.vencimiento}
-                              onChange={(e) => editar(i.uid, { vencimiento: e.target.value })}
+                              onChange={(v) => editar(i.uid, { vencimiento: v })}
+                              borrable
                             />
                           </label>
                           <Button
@@ -348,7 +388,11 @@ export function Compra() {
                           </Button>
                         </div>
                       </div>
-                      {errores[n] && <p className="text-destructive text-xs">{errores[n]}</p>}
+                      {errores[n] ? (
+                        <p className="text-destructive text-xs">{errores[n]}</p>
+                      ) : (
+                        <AvisoPrecio item={i} />
+                      )}
                     </li>
                   );
                 })}
@@ -380,5 +424,25 @@ export function Compra() {
         </PanelLista>
       </div>
     </div>
+  );
+}
+
+/** Pista bajo la línea: sin precio, precio menor al costo, o el margen. */
+function AvisoPrecio({ item: i }: { item: ItemCompra }) {
+  const precio = Number(i.precio);
+  const costo = Number(i.costo);
+  if (i.precio === "") {
+    return <p className="text-xs text-amber-600">Sin precio de venta: anótalo para poder venderlo.</p>;
+  }
+  if (!(precio > 0) || i.costo === "") return null;
+  if (precio < costo) {
+    return <p className="text-xs text-amber-600">El precio de venta es menor que el costo.</p>;
+  }
+  const margen = costo > 0 ? Math.round(((precio - costo) / costo) * 100) : null;
+  return (
+    <p className="text-muted-foreground text-xs">
+      {cambiaPrecio(i) ? `Precio actual ${i.producto.precio > 0 ? bs.format(i.producto.precio) : "sin registrar"} → nuevo ${bs.format(precio)}` : "Precio de venta actual"}
+      {margen !== null && ` · ganancia ${margen} %`}
+    </p>
   );
 }

@@ -6,6 +6,7 @@ import {
   fecha,
   id,
   idParam,
+  montoPositivo,
   textoOpcional,
 } from '../common/schemas.js';
 import { finDia, inicioDia } from '../common/tienda.js';
@@ -26,6 +27,8 @@ const crearCompra = z.object({
         cantidad,
         costoUnit: dinero,
         fechaVencimiento: fecha.optional(),
+        /** Nuevo precio de venta del producto (opcional). Si falta, no se toca. */
+        precioVenta: montoPositivo.optional(),
       }),
     )
     .min(1),
@@ -81,6 +84,7 @@ export class ComprasController {
   /**
    * Registra la compra. Los triggers de la base de datos suman el stock,
    * actualizan el costo de cada producto, calculan el total y crean lotes.
+   * Si una línea trae precioVenta, también actualiza el precio del producto.
    */
   @Post()
   async crear(
@@ -101,12 +105,24 @@ export class ComprasController {
             : null,
         })),
       });
+      // Precio de venta editado al comprar. Con varias líneas del mismo
+      // producto (varios lotes) vale el de la última.
+      const precios = new Map<number, number>();
+      for (const d of body.detalles) {
+        if (d.precioVenta !== undefined) precios.set(d.productoId, d.precioVenta);
+      }
+      for (const [productoId, precio] of precios) {
+        await tx.producto.update({ where: { id: productoId }, data: { precio } });
+      }
       return compra.id;
     });
 
     const productoIds = [...new Set(body.detalles.map((d) => d.productoId))];
     this.realtime.emit(Eventos.CompraRegistrada, { compraId });
     this.realtime.emit(Eventos.StockActualizado, { productoIds });
+    if (body.detalles.some((d) => d.precioVenta !== undefined)) {
+      this.realtime.emit(Eventos.ProductoActualizado, { productoIds });
+    }
     if (body.detalles.some((d) => d.fechaVencimiento)) {
       this.realtime.emit(Eventos.LotesActualizados);
     }

@@ -106,3 +106,15 @@
     transform: scaleX(0);
   }
 }
+
+/*
+ * Controles nativos del navegador (calendario de las fechas, listas
+ * desplegables, barras de desplazamiento) en el mismo modo que la app: sin
+ * esto, en modo oscuro el ícono del calendario queda negro sobre fondo oscuro.
+ */
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}

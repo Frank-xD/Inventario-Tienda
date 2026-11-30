@@ -29,7 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Modal } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { CampoFecha } from "@/components/ui/campo-fecha";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
@@ -253,22 +253,10 @@ function FiltrosMovil({
           </Campo>
           <div className="grid grid-cols-2 gap-3">
             <Campo label="Desde" htmlFor="reg-desde">
-              <Input
-                id="reg-desde"
-                type="date"
-                value={desde}
-                max={hasta || undefined}
-                onChange={(e) => setDesde(e.target.value)}
-              />
+              <CampoFecha id="reg-desde" value={desde} max={hasta || undefined} onChange={setDesde} borrable />
             </Campo>
             <Campo label="Hasta" htmlFor="reg-hasta">
-              <Input
-                id="reg-hasta"
-                type="date"
-                value={hasta}
-                min={desde || undefined}
-                onChange={(e) => setHasta(e.target.value)}
-              />
+              <CampoFecha id="reg-hasta" value={hasta} min={desde || undefined} onChange={setHasta} borrable />
             </Campo>
           </div>
           <div className="flex justify-between gap-2">
@@ -454,11 +442,11 @@ export function Registros() {
         </div>
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Desde</span>
-          <Input type="date" className="h-8 w-40" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} />
+          <CampoFecha className="h-8 w-44" value={desde} max={hasta || undefined} onChange={setDesde} borrable />
         </label>
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Hasta</span>
-          <Input type="date" className="h-8 w-40" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} />
+          <CampoFecha className="h-8 w-44" value={hasta} min={desde || undefined} onChange={setHasta} borrable />
         </label>
         {(desde || hasta) && (
           <Button variant="ghost" size="sm" onClick={() => (setDesde(""), setHasta(""))}>
