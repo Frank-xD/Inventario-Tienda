@@ -78,8 +78,8 @@ export function Productos() {
   const activos = productos.filter((p) => p.activo).length;
 
   // Filtros que dependen uno del otro: cada lista muestra solo las opciones
-  // con productos según los demás filtros (estado y el otro desplegable), con
-  // cuántos hay. La opción elegida se mantiene aunque quede en 0.
+  // con productos según los demás filtros (estado y el otro desplegable). La
+  // opción elegida se mantiene aunque quede sin productos.
   const cuenta = (lista: Producto[], clave: (p: Producto) => number | null) => {
     const m = new Map<number, number>();
     for (const p of lista) {
@@ -116,7 +116,7 @@ export function Productos() {
             <option value="">Categoría: Todas</option>
             {opcionesCategoria.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.nombre} ({porCategoria.get(c.id) ?? 0})
+                {c.nombre}
               </option>
             ))}
           </Select>
@@ -126,7 +126,7 @@ export function Productos() {
             <option value="">Proveedor: Todos</option>
             {opcionesProveedor.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.nombre} ({porProveedor.get(p.id) ?? 0})
+                {p.nombre}
               </option>
             ))}
           </Select>
