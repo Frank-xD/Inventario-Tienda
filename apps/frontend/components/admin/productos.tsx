@@ -77,6 +77,29 @@ export function Productos() {
   );
   const activos = productos.filter((p) => p.activo).length;
 
+  // Filtros que dependen uno del otro: cada lista muestra solo las opciones
+  // con productos según los demás filtros (estado y el otro desplegable), con
+  // cuántos hay. La opción elegida se mantiene aunque quede en 0.
+  const cuenta = (lista: Producto[], clave: (p: Producto) => number | null) => {
+    const m = new Map<number, number>();
+    for (const p of lista) {
+      const k = clave(p);
+      if (k != null) m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return m;
+  };
+  const porEstado = productos.filter((p) => pasaEstado(estado, p.activo));
+  const porCategoria = cuenta(
+    porEstado.filter((p) => !proveedorId || p.proveedorId === Number(proveedorId)),
+    (p) => p.categoriaId,
+  );
+  const porProveedor = cuenta(
+    porEstado.filter((p) => !categoriaId || p.categoriaId === Number(categoriaId)),
+    (p) => p.proveedorId,
+  );
+  const opcionesCategoria = categorias.filter((c) => porCategoria.has(c.id) || String(c.id) === categoriaId);
+  const opcionesProveedor = proveedores.filter((p) => porProveedor.has(p.id) || String(p.id) === proveedorId);
+
   return (
     <>
       <Titulo descripcion={cargando ? "Cargando…" : `${activos} productos activos`}>Productos</Titulo>
@@ -91,9 +114,9 @@ export function Productos() {
         <div className="min-w-0 sm:w-44">
           <Select aria-label="Categoría" value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
             <option value="">Categoría: Todas</option>
-            {categorias.map((c) => (
+            {opcionesCategoria.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.nombre}
+                {c.nombre} ({porCategoria.get(c.id) ?? 0})
               </option>
             ))}
           </Select>
@@ -101,9 +124,9 @@ export function Productos() {
         <div className="min-w-0 sm:w-48">
           <Select aria-label="Proveedor" value={proveedorId} onChange={(e) => setProveedorId(e.target.value)}>
             <option value="">Proveedor: Todos</option>
-            {proveedores.map((p) => (
+            {opcionesProveedor.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.nombre}
+                {p.nombre} ({porProveedor.get(p.id) ?? 0})
               </option>
             ))}
           </Select>
