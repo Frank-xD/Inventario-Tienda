@@ -2,20 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
-import { Camera, CameraOff, ScanBarcode, X } from "lucide-react";
+import { Camera, CameraOff, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
+import { crearLector } from "@/lib/lector-codigos";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-
-/** API experimental de Chrome/Edge/Android; no viene en los tipos de TS. */
-interface BarcodeDetectorLike {
-  detect(source: CanvasImageSource): Promise<{ rawValue: string }[]>;
-}
-type BarcodeDetectorCtor = new (opts?: { formats?: string[] }) => BarcodeDetectorLike;
-
-function getBarcodeDetector(): BarcodeDetectorCtor | null {
-  if (typeof window === "undefined") return null;
-  return (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector ?? null;
-}
 
 /** true si el dispositivo tiene al menos una cámara (null mientras se averigua). */
 export function useHayCamara() {
@@ -125,7 +116,7 @@ function EscanerDialog({
             <div>
               <Dialog.Title className="font-semibold">Escanear código de barras</Dialog.Title>
               <Dialog.Description className="text-muted-foreground text-sm">
-                Apunta la cámara al código del producto.
+                Pon el código dentro del recuadro, a unos 15–20 cm. Si se ve borroso, aléjalo un poco.
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
@@ -141,10 +132,64 @@ function EscanerDialog({
   );
 }
 
+/** Lo que algunas cámaras permiten ajustar (no viene completo en los tipos de TS). */
+type Capacidades = MediaTrackCapabilities & {
+  focusMode?: string[];
+  zoom?: { min: number; max: number; step?: number };
+  torch?: boolean;
+};
+const capacidades = (t: MediaStreamTrack): Capacidades =>
+  (t.getCapabilities?.() as Capacidades | undefined) ?? ({} as Capacidades);
+const tieneAutofoco = (t: MediaStreamTrack) => !!capacidades(t).focusMode?.includes("continuous");
+
+const VIDEO: MediaTrackConstraints = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+
+/**
+ * Abre la cámara trasera en alta resolución. En celulares con varias cámaras
+ * el navegador a veces elige la gran angular, que no enfoca de cerca (de ahí
+ * la imagen borrosa): si la elegida no tiene autofoco, prueba las otras
+ * traseras y se queda con la primera que sí lo tenga.
+ */
+async function abrirCamara(): Promise<MediaStream> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { ...VIDEO, facingMode: { ideal: "environment" } },
+    audio: false,
+  });
+  const [track] = stream.getVideoTracks();
+  if (!track || tieneAutofoco(track) || !track.getCapabilities) return stream;
+
+  const actual = track.getSettings().deviceId;
+  const traseras = (await navigator.mediaDevices.enumerateDevices()).filter(
+    (d) => d.kind === "videoinput" && d.deviceId !== actual && /back|rear|trasera|environment/i.test(d.label),
+  );
+  for (const d of traseras) {
+    try {
+      const otro = await navigator.mediaDevices.getUserMedia({
+        video: { ...VIDEO, deviceId: { exact: d.deviceId } },
+        audio: false,
+      });
+      const [t] = otro.getVideoTracks();
+      if (t && tieneAutofoco(t)) {
+        stream.getTracks().forEach((x) => x.stop());
+        return otro;
+      }
+      otro.getTracks().forEach((x) => x.stop());
+    } catch {
+      /* cámara ocupada o no disponible: sigue con la siguiente */
+    }
+  }
+  return stream;
+}
+
 function VistaCamara({ onDetectado }: { onDetectado: (codigo: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const trackRef = useRef<MediaStreamTrack | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sinDetector] = useState(() => !getBarcodeDetector());
+  const [cargandoLector, setCargandoLector] = useState(true);
+  const [zooms, setZooms] = useState<number[]>([]);
+  const [zoom, setZoom] = useState<number | null>(null);
+  const [hayLinterna, setHayLinterna] = useState(false);
+  const [linterna, setLinterna] = useState(false);
   // El callback cambia en cada render del padre; no debe reiniciar la cámara.
   const onDetectadoRef = useRef(onDetectado);
   useEffect(() => {
@@ -153,62 +198,138 @@ function VistaCamara({ onDetectado }: { onDetectado: (codigo: string) => void })
 
   useEffect(() => {
     let stream: MediaStream | null = null;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let cancelado = false;
 
-    navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: "environment" }, audio: false })
-      .then(async (s) => {
-        if (cancelado) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = s;
-        const video = videoRef.current;
-        if (!video) return;
-        video.srcObject = s;
-        await video.play().catch(() => {});
+    (async () => {
+      try {
+        stream = await abrirCamara();
+      } catch {
+        setError("No se pudo acceder a la cámara. Revisa los permisos del navegador.");
+        return;
+      }
+      if (cancelado) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const video = videoRef.current;
+      const [track] = stream.getVideoTracks();
+      if (!video || !track) return;
+      trackRef.current = track;
+      video.srcObject = stream;
+      await video.play().catch(() => {});
 
-        const Detector = getBarcodeDetector();
-        if (!Detector) return;
-        const detector = new Detector({
-          formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39"],
-        });
-        timer = setInterval(async () => {
-          if (video.readyState < 2) return;
+      // Autofoco continuo y un poco de zoom: así el código se lee desde más
+      // lejos, a la distancia en que la cámara sí logra enfocar.
+      const caps = capacidades(track);
+      const ajustes: Record<string, unknown> = {};
+      if (caps.focusMode?.includes("continuous")) ajustes.focusMode = "continuous";
+      if (caps.zoom && caps.zoom.max >= 1.5) {
+        const opciones = [1, 1.5, 2, 3].filter((z) => z >= caps.zoom!.min && z <= caps.zoom!.max);
+        const inicial = opciones.includes(2) ? 2 : opciones[opciones.length - 1];
+        ajustes.zoom = inicial;
+        setZooms(opciones);
+        setZoom(inicial);
+      }
+      if (Object.keys(ajustes).length) {
+        await track.applyConstraints({ advanced: [ajustes as MediaTrackConstraintSet] }).catch(() => {});
+      }
+      setHayLinterna(!!caps.torch);
+
+      let lector;
+      try {
+        lector = await crearLector();
+      } catch {
+        if (!cancelado) setError("No se pudo cargar el lector de códigos. Revisa la conexión o escribe el código.");
+        return;
+      } finally {
+        if (!cancelado) setCargandoLector(false);
+      }
+
+      const leer = async () => {
+        if (cancelado) return;
+        if (video.readyState >= 2) {
           try {
-            const [hit] = await detector.detect(video);
+            const [hit] = await lector.detect(video);
             if (hit?.rawValue && !cancelado) {
               cancelado = true;
+              navigator.vibrate?.(80);
               onDetectadoRef.current(hit.rawValue);
+              return;
             }
           } catch {
             /* frame sin código */
           }
-        }, 300);
-      })
-      .catch(() => setError("No se pudo acceder a la cámara. Revisa los permisos del navegador."));
+        }
+        timer = setTimeout(leer, 120);
+      };
+      void leer();
+    })();
 
     return () => {
       cancelado = true;
-      clearInterval(timer);
+      clearTimeout(timer);
+      trackRef.current = null;
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, []);
 
+  const ajustar = (c: Record<string, unknown>) =>
+    trackRef.current?.applyConstraints({ advanced: [c as MediaTrackConstraintSet] }).catch(() => {});
+
   if (error) return <p className="text-destructive text-sm">{error}</p>;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
+    <div className="flex flex-col gap-3">
+      <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-black sm:aspect-video">
         <video ref={videoRef} className="size-full object-cover" muted playsInline />
-        <div className="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-red-500/80" />
+        {/* Recuadro guía: fuera de él se oscurece. */}
+        <div className="pointer-events-none absolute inset-x-[12%] top-1/2 h-[38%] -translate-y-1/2 rounded-md border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]">
+          <div className="absolute inset-x-3 top-1/2 h-0.5 -translate-y-1/2 bg-red-500/80" />
+        </div>
+        {cargandoLector && (
+          <span className="absolute inset-x-0 bottom-2 flex items-center justify-center gap-2 text-xs text-white">
+            <Loader2 className="size-3.5 animate-spin" /> Preparando lector…
+          </span>
+        )}
       </div>
-      {sinDetector && (
-        <p className="text-muted-foreground text-xs">
-          Este navegador no puede leer códigos automáticamente. Usa Chrome o Edge, o escribe el
-          código manualmente.
-        </p>
+      {(zooms.length > 1 || hayLinterna) && (
+        <div className="flex items-center justify-between gap-2">
+          <div role="group" aria-label="Zoom" className="bg-muted flex rounded-md p-0.5">
+            {zooms.map((z) => (
+              <button
+                key={z}
+                type="button"
+                aria-pressed={zoom === z}
+                onClick={() => {
+                  setZoom(z);
+                  void ajustar({ zoom: z });
+                }}
+                className={cn(
+                  "h-8 min-w-11 rounded-[5px] px-2 text-sm tabular-nums transition-colors",
+                  zoom === z ? "bg-background text-foreground shadow-xs" : "text-muted-foreground",
+                )}
+              >
+                {String(z).replace(".", ",")}×
+              </button>
+            ))}
+          </div>
+          {hayLinterna && (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={linterna ? "Apagar linterna" : "Encender linterna"}
+              aria-pressed={linterna}
+              onClick={() => {
+                setLinterna(!linterna);
+                void ajustar({ torch: !linterna });
+              }}
+            >
+              {linterna ? <FlashlightOff /> : <Flashlight />}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
