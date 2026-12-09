@@ -113,20 +113,23 @@ await esbuild.build({
 });
 
 // La extensión pg_trgm busca su archivo en "../" (relativo a contrib/ dentro
-// del paquete): en el bundle está junto a api.js.
+// del paquete): en el bundle está junto a api.js. Además se renombra: al armar
+// el APK, Android descomprime los archivos ".gz" y les quita la extensión, así
+// que "pg_trgm.tar.gz" no existiría dentro de la app.
 const api = join(salida, "api.js");
 const codigo = readFileSync(api, "utf8");
 if (!codigo.includes('new URL("../pg_trgm.tar.gz"')) throw new Error("No se encontró la ruta de pg_trgm para corregirla");
 // Prisma pregunta `x instanceof SharedArrayBuffer` sin ver si existe; en el
 // WebView de Android (sin aislamiento entre orígenes) no existe y revienta.
 const sinSab = codigo
-  .replaceAll('new URL("../pg_trgm.tar.gz"', 'new URL("./pg_trgm.tar.gz"')
+  .replaceAll('new URL("../pg_trgm.tar.gz"', 'new URL("./pg_trgm.paquete"')
   .replace(/([\w$]+) instanceof SharedArrayBuffer(?!\))/g, '(typeof SharedArrayBuffer<"u"&&$1 instanceof SharedArrayBuffer)');
 writeFileSync(api, sinSab);
 
 // Archivos que PGlite y Prisma cargan junto a api.js.
 const pglite = dirname(require.resolve("@electric-sql/pglite"));
-for (const f of ["pglite.wasm", "pglite.data", "initdb.wasm", "pg_trgm.tar.gz"]) cpSync(join(pglite, f), join(salida, f));
+for (const f of ["pglite.wasm", "pglite.data", "initdb.wasm"]) cpSync(join(pglite, f), join(salida, f));
+cpSync(join(pglite, "pg_trgm.tar.gz"), join(salida, "pg_trgm.paquete"));
 cpSync(join(gen, "prisma/internal/query_compiler_small_bg.wasm"), join(salida, "query_compiler_small_bg.wasm"));
 
 paso("Listo");
