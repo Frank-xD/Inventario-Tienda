@@ -2,10 +2,16 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+function Input({ className, type, onFocus, ...props }: React.ComponentProps<"input">) {
   return (
     <input
       type={type}
+      // En campos numéricos se selecciona el valor al entrar, así lo que se
+      // escribe lo reemplaza (un "0" no termina convertido en "05" o "50").
+      onFocus={(e) => {
+        if (type === "number") e.currentTarget.select();
+        onFocus?.(e);
+      }}
       data-slot="input"
       className={cn(
         "file:text-foreground placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground border-input h-9 w-full min-w-0 rounded-md border bg-transparent px-3 py-1 text-base shadow-xs transition-[color,box-shadow] outline-none disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",

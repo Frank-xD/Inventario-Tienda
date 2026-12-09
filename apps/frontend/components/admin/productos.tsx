@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Camera, ImagePlus, Loader2, Package, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Camera, ImagePlus, LayoutGrid, List, Loader2, Package, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { bs } from "@/lib/api";
 import { errorCantidad, formatCantidad, pasoCantidad } from "@/lib/cantidad";
 import { comprimirImagen, formatoBytes } from "@/lib/imagen";
 import { nombreDe, type Producto, type UnidadMedida } from "@/lib/modelos";
 import { BotonCamara, useHayCamara } from "@/components/scanner/codigo-input";
 import { FotoCamara } from "@/components/scanner/foto-camara";
+import { ImagenProducto } from "@/components/productos/tarjeta-producto";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -37,6 +39,10 @@ import {
   useEnvio,
 } from "./comun";
 import { useParametroUrl } from "@/hooks/use-parametro-url";
+import { usePreferencia } from "@/hooks/use-preferencia";
+
+type Vista = "lista" | "tarjetas";
+const VISTAS = ["lista", "tarjetas"] as const;
 
 export function Productos() {
   const { productos, categorias, proveedores, cargando, error, guardarProducto } = useAdmin();
@@ -45,6 +51,7 @@ export function Productos() {
   const [proveedorId, setProveedorId] = useState("");
   const [estado, setEstado] = useState<FiltroEstado>("activos");
   const [editando, setEditando] = useState<Producto | "nuevo" | null>(null);
+  const [vista, setVista] = usePreferencia<Vista>("vista-productos", "lista", VISTAS);
 
   // ?producto=ID (desde un aviso): abre ese producto una vez, cuando cargan los datos.
   const productoUrl = useParametroUrl("producto");
@@ -74,12 +81,12 @@ export function Productos() {
 
       {/* Celular: buscador y "+" arriba; filtros debajo en dos columnas. */}
       <div className="flex flex-wrap items-center gap-3">
-        <Buscador value={q} onChange={setQ} placeholder="Buscar por nombre o código de barras" />
+        <Buscador value={q} onChange={setQ} placeholder="Buscar por nombre o código de barras" className="min-w-44" />
         <Button className="sm:order-last" aria-label="Nuevo producto" onClick={() => setEditando("nuevo")}>
           <Plus /> <span className="hidden sm:inline">Nuevo producto</span>
         </Button>
         <div className="grid w-full grid-cols-2 gap-3 sm:contents">
-        <div className="min-w-0 sm:w-44">
+        <div className="min-w-0 sm:w-40">
           <Select aria-label="Categoría" value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
             <option value="">Categoría: Todas</option>
             {categorias.map((c) => (
@@ -89,7 +96,7 @@ export function Productos() {
             ))}
           </Select>
         </div>
-        <div className="min-w-0 sm:w-48">
+        <div className="min-w-0 sm:w-44">
           <Select aria-label="Proveedor" value={proveedorId} onChange={(e) => setProveedorId(e.target.value)}>
             <option value="">Proveedor: Todos</option>
             {proveedores.map((p) => (
@@ -99,17 +106,41 @@ export function Productos() {
             ))}
           </Select>
         </div>
-        <div className="col-span-2 min-w-0 sm:col-span-1 sm:w-36">
-          <Select aria-label="Estado" value={estado} onChange={(e) => setEstado(e.target.value as FiltroEstado)}>
-            <option value="activos">Activos</option>
-            <option value="inactivos">Inactivos</option>
-            <option value="todos">Todos</option>
-          </Select>
+        <div className="col-span-2 flex min-w-0 gap-2 sm:col-span-1">
+          <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
+            <Select aria-label="Estado" value={estado} onChange={(e) => setEstado(e.target.value as FiltroEstado)}>
+              <option value="activos">Activos</option>
+              <option value="inactivos">Inactivos</option>
+              <option value="todos">Todos</option>
+            </Select>
+          </div>
+          <SelectorVista vista={vista} onCambio={setVista} />
         </div>
         </div>
       </div>
 
       <EstadoCarga cargando={cargando} error={error} />
+      {vista === "tarjetas" ? (
+        visibles.length === 0 ? (
+          <Card className="py-2">
+            <CardContent className="px-2">
+              <SinResultados>{cargando ? "…" : "No hay productos que coincidan."}</SinResultados>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 [&>*]:min-w-0">
+            {visibles.map((p) => (
+              <TarjetaAdmin
+                key={p.id}
+                producto={p}
+                categoria={nombreDe(categorias, p.categoriaId)}
+                proveedor={nombreDe(proveedores, p.proveedorId)}
+                onClick={() => setEditando(p)}
+              />
+            ))}
+          </div>
+        )
+      ) : (
       <Card className="py-2">
         <CardContent className="px-2">
           {visibles.length === 0 ? (
@@ -212,6 +243,7 @@ export function Productos() {
           )}
         </CardContent>
       </Card>
+      )}
 
       <Modal
         open={editando !== null}
@@ -236,6 +268,94 @@ export function Productos() {
         )}
       </Modal>
     </>
+  );
+}
+
+/** Botones para ver los productos como lista o como tarjetas. */
+function SelectorVista({ vista, onCambio }: { vista: Vista; onCambio: (v: Vista) => void }) {
+  const opciones = [
+    { valor: "lista", etiqueta: "Ver como lista", Icono: List },
+    { valor: "tarjetas", etiqueta: "Ver como tarjetas", Icono: LayoutGrid },
+  ] as const;
+  return (
+    <div role="group" aria-label="Forma de ver los productos" className="bg-muted flex shrink-0 rounded-md p-0.5">
+      {opciones.map(({ valor, etiqueta, Icono }) => (
+        <button
+          key={valor}
+          type="button"
+          aria-label={etiqueta}
+          title={etiqueta}
+          aria-pressed={vista === valor}
+          onClick={() => onCambio(valor)}
+          className={cn(
+            "focus-visible:ring-ring/50 flex h-8 w-9 items-center justify-center rounded-[5px] transition-colors outline-none focus-visible:ring-[3px] [&_svg]:size-4",
+            vista === valor
+              ? "bg-background text-foreground shadow-xs"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <Icono />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Tarjeta de un producto en el panel; tocarla lo abre para editar. */
+function TarjetaAdmin({
+  producto: p,
+  categoria,
+  proveedor,
+  onClick,
+}: {
+  producto: Producto;
+  categoria: string;
+  proveedor: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Editar ${p.nombre}`}
+      className={cn(
+        "bg-card hover:bg-accent focus-visible:ring-ring/50 relative flex flex-col gap-2 rounded-lg border p-2 text-left transition-colors outline-none focus-visible:ring-[3px]",
+        !p.activo && "text-muted-foreground opacity-75",
+      )}
+    >
+      <ImagenProducto producto={p} className="aspect-square h-auto w-full" />
+      {!p.activo && (
+        <Badge variant="secondary" className="absolute top-3 left-3 shadow-sm">
+          Inactivo
+        </Badge>
+      )}
+      <div className="flex flex-1 flex-col gap-1 px-1">
+        <span className="line-clamp-2 text-sm leading-tight font-medium">{p.nombre}</span>
+        <span className="text-muted-foreground truncate text-xs">
+          {categoria} · {proveedor}
+        </span>
+        {p.codigoBarras && (
+          <span className="text-muted-foreground truncate font-mono text-[11px]">{p.codigoBarras}</span>
+        )}
+        <span className="mt-auto flex flex-wrap items-end justify-between gap-x-2 gap-y-1 pt-1">
+          <span className="font-semibold tabular-nums">
+            {bs.format(p.precio)}
+            <span className="text-muted-foreground text-xs font-normal"> /{p.unidadMedida === "kg" ? "kg" : "u"}</span>
+          </span>
+          {p.stock <= 0 ? (
+            <Badge variant="destructive">Agotado</Badge>
+          ) : p.stock <= p.stockMinimo ? (
+            <Badge variant="outline" className="tabular-nums text-amber-600">
+              {formatCantidad(p.stock, p.unidadMedida)} · bajo
+            </Badge>
+          ) : (
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {formatCantidad(p.stock, p.unidadMedida)} en stock
+            </span>
+          )}
+        </span>
+      </div>
+    </button>
   );
 }
 
@@ -268,7 +388,7 @@ function FormProducto({
   const [proveedorId, setProveedorId] = useState(inicial?.proveedorId ? String(inicial.proveedorId) : "");
   const [precio, setPrecio] = useState(inicial ? String(inicial.precio) : "");
   const [unidad, setUnidad] = useState<UnidadMedida>(inicial?.unidadMedida ?? "unidad");
-  const [stockMinimo, setStockMinimo] = useState(String(inicial?.stockMinimo ?? 0));
+  const [stockMinimo, setStockMinimo] = useState(inicial?.stockMinimo ? String(inicial.stockMinimo) : "");
   const [activo, setActivo] = useState(inicial?.activo ?? true);
   const [foto, setFoto] = useState<CambioFoto>({ tipo: "mantener" });
 
@@ -411,6 +531,7 @@ function FormProducto({
             type="number"
             {...pasoCantidad(unidad)}
             min={0}
+            placeholder="0"
             className="tabular-nums"
             value={stockMinimo}
             aria-invalid={!!errorMinimo}
