@@ -8,6 +8,7 @@
  * del sistema en línea (Supabase).
  */
 import type { PGlite } from "@electric-sql/pglite";
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 
 export interface Respaldo {
   formato: "tienda-respaldo";
@@ -119,24 +120,52 @@ export async function leerDeSupabase(
     for (let desde = 0; ; desde += POR_PAGINA) {
       progreso(`Descargando ${tabla.replace(/_/g, " ")}… ${filas.length ? `(${filas.length})` : ""}`);
       const orden = pk ? `&order=${pk.split(",").map((c) => `${c}.asc`).join(",")}` : "";
-      let res: Response;
+      const url = `${base}/rest/v1/${tabla}?select=*${orden}&limit=${POR_PAGINA}&offset=${desde}`;
+      let res: { status: number; datos: unknown };
       try {
-        res = await fetch(`${base}/rest/v1/${tabla}?select=*${orden}&limit=${POR_PAGINA}&offset=${desde}`, { headers });
+        res = await pedir(url, headers);
       } catch {
         throw new Error("No se pudo conectar con Supabase. Revisa la conexión a internet.");
       }
       if (res.status === 401 || res.status === 403) throw new Error("Supabase rechazó la clave. Usa la clave secret (o service_role).");
-      if (!res.ok) {
-        const cuerpo = (await res.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(`Supabase respondió ${res.status} en ${tabla}: ${cuerpo?.message ?? res.statusText}`);
+      if (res.status < 200 || res.status >= 300) {
+        const mensaje = (res.datos as { message?: string } | null)?.message ?? "";
+        throw new Error(`Supabase respondió ${res.status} en ${tabla}${mensaje ? `: ${mensaje}` : ""}`);
       }
-      const pagina = (await res.json()) as Record<string, unknown>[];
+      const pagina = res.datos as Record<string, unknown>[];
       filas.push(...pagina);
       if (pagina.length < POR_PAGINA) break;
     }
     salida[tabla] = filas;
   }
   return salida;
+}
+
+/**
+ * GET a Supabase. En el celular sale por la parte nativa de Android y no por
+ * el WebView: Supabase rechaza a propósito (401) las claves "sb_secret_…"
+ * cuando la petición parece venir de un navegador, y lo decide por el
+ * User-Agent. Además así no depende de CORS.
+ */
+async function pedir(url: string, headers: Record<string, string>) {
+  if (Capacitor.isNativePlatform()) {
+    const r = await CapacitorHttp.get({
+      url,
+      headers: { ...headers, "User-Agent": "MiTiendita-Android" },
+      responseType: "json",
+    });
+    let datos: unknown = r.data;
+    if (typeof datos === "string") {
+      try {
+        datos = JSON.parse(datos || "null");
+      } catch {
+        datos = null;
+      }
+    }
+    return { status: r.status, datos };
+  }
+  const r = await fetch(url, { headers });
+  return { status: r.status, datos: await r.json().catch(() => null) };
 }
 
 /** true si la base no tiene datos propios todavía (recién instalada). */
