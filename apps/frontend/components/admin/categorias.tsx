@@ -1,5 +1,6 @@
 "use client";
 
+import { esTactil } from "@/lib/tactil";
 import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import type { Categoria } from "@/lib/modelos";
@@ -161,7 +162,7 @@ function FormCategoria({
         <Input
           id="cat-nombre"
           required
-          autoFocus
+          autoFocus={!esTactil()}
           value={nombre}
           aria-invalid={repetida}
           onChange={(e) => setNombre(e.target.value)}

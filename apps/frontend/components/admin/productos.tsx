@@ -40,6 +40,8 @@ import {
 } from "./comun";
 import { useParametroUrl } from "@/hooks/use-parametro-url";
 import { usePreferencia } from "@/hooks/use-preferencia";
+import { useLectorUsb } from "@/hooks/use-lector-usb";
+import { esTactil } from "@/lib/tactil";
 
 type Vista = "lista" | "tarjetas";
 const VISTAS = ["lista", "tarjetas"] as const;
@@ -393,6 +395,8 @@ function FormProducto({
   const [stockMinimo, setStockMinimo] = useState(inicial?.stockMinimo ? String(inicial.stockMinimo) : "");
   const [activo, setActivo] = useState(inicial?.activo ?? true);
   const [foto, setFoto] = useState<CambioFoto>({ tipo: "mantener" });
+  // Lector USB/Bluetooth con el formulario abierto y ningún campo seleccionado.
+  useLectorUsb(setCodigo, { enDialogo: true });
 
   // En la BD el código de barras es único.
   const codigoRepetido =
@@ -443,7 +447,7 @@ function FormProducto({
     >
       <div className="flex flex-col gap-4">
         <Campo label="Nombre" htmlFor="pr-nombre">
-          <Input id="pr-nombre" required autoFocus value={nombre} onChange={(e) => setNombre(e.target.value)} />
+          <Input id="pr-nombre" required autoFocus={!esTactil()} value={nombre} onChange={(e) => setNombre(e.target.value)} />
         </Campo>
         <Campo label="Código de barras" htmlFor="pr-codigo">
           <div className="flex gap-2">
@@ -455,6 +459,8 @@ function FormProducto({
               value={codigo}
               aria-invalid={!!codigoRepetido}
               onChange={(e) => setCodigo(e.target.value)}
+              // El lector termina con Enter: aquí no debe guardar el formulario.
+              onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
             />
             <BotonCamara onDetectado={setCodigo} />
           </div>

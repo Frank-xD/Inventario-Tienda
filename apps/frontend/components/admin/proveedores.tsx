@@ -1,5 +1,6 @@
 "use client";
 
+import { esTactil } from "@/lib/tactil";
 import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import type { Proveedor } from "@/lib/modelos";
@@ -199,7 +200,7 @@ function FormProveedor({
         <Input
           id="pv-nombre"
           required
-          autoFocus
+          autoFocus={!esTactil()}
           aria-invalid={!!repetido}
           value={nombre}
           onChange={(e) => setNombre(e.target.value)}

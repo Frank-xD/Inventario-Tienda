@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { Camera, CameraOff, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
 import { crearLector } from "@/lib/lector-codigos";
+import { useLectorUsb } from "@/hooks/use-lector-usb";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,6 +38,8 @@ export function CodigoInput({ onCodigo }: { onCodigo: (codigo: string) => string
     if (!err) setCodigo("");
     else setCodigo(valor.trim());
   };
+  // Lector USB/Bluetooth: funciona aunque este campo no esté seleccionado.
+  useLectorUsb(enviar);
 
   return (
     <div className="flex flex-col gap-1.5">
