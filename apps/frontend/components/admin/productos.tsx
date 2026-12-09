@@ -81,12 +81,12 @@ export function Productos() {
 
       {/* Celular: buscador y "+" arriba; filtros debajo en dos columnas. */}
       <div className="flex flex-wrap items-center gap-3">
-        <Buscador value={q} onChange={setQ} placeholder="Buscar por nombre o código de barras" className="min-w-44" />
+        <Buscador value={q} onChange={setQ} placeholder="Buscar por nombre o código de barras" />
         <Button className="sm:order-last" aria-label="Nuevo producto" onClick={() => setEditando("nuevo")}>
           <Plus /> <span className="hidden sm:inline">Nuevo producto</span>
         </Button>
         <div className="grid w-full grid-cols-2 gap-3 sm:contents">
-        <div className="min-w-0 sm:w-40">
+        <div className="min-w-0 sm:w-44">
           <Select aria-label="Categoría" value={categoriaId} onChange={(e) => setCategoriaId(e.target.value)}>
             <option value="">Categoría: Todas</option>
             {categorias.map((c) => (
@@ -96,7 +96,7 @@ export function Productos() {
             ))}
           </Select>
         </div>
-        <div className="min-w-0 sm:w-44">
+        <div className="min-w-0 sm:w-48">
           <Select aria-label="Proveedor" value={proveedorId} onChange={(e) => setProveedorId(e.target.value)}>
             <option value="">Proveedor: Todos</option>
             {proveedores.map((p) => (
@@ -106,17 +106,19 @@ export function Productos() {
             ))}
           </Select>
         </div>
-        <div className="col-span-2 flex min-w-0 gap-2 sm:col-span-1">
-          <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
-            <Select aria-label="Estado" value={estado} onChange={(e) => setEstado(e.target.value as FiltroEstado)}>
-              <option value="activos">Activos</option>
-              <option value="inactivos">Inactivos</option>
-              <option value="todos">Todos</option>
-            </Select>
-          </div>
-          <SelectorVista vista={vista} onCambio={setVista} />
+        <div className="col-span-2 min-w-0 sm:col-span-1 sm:w-36">
+          <Select aria-label="Estado" value={estado} onChange={(e) => setEstado(e.target.value as FiltroEstado)}>
+            <option value="activos">Activos</option>
+            <option value="inactivos">Inactivos</option>
+            <option value="todos">Todos</option>
+          </Select>
         </div>
         </div>
+      </div>
+
+      {/* Forma de ver los productos, a la derecha justo encima del listado. */}
+      <div className="-mb-2 flex justify-end">
+        <SelectorVista vista={vista} onCambio={setVista} />
       </div>
 
       <EstadoCarga cargando={cargando} error={error} />
