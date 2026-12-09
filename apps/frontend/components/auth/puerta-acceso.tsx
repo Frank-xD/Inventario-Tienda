@@ -8,6 +8,8 @@ import { cerrarSesion, guardarSesion, useSesion } from "@/lib/sesion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { ArranqueLocal } from "@/components/local/arranque";
+import { MODO_LOCAL } from "@/lib/local";
 
 /** Páginas que se ven sin contraseña (para clientes). */
 const PUBLICAS = ["/catalogo"];
@@ -17,6 +19,12 @@ const PUBLICAS = ["/catalogo"];
  * así que esto no es solo visual: sin token el backend responde 401.
  */
 export function PuertaAcceso({ children }: { children: React.ReactNode }) {
+  // App de celular: primero hay que abrir la base local (y la primera vez, importar).
+  if (MODO_LOCAL) return <ArranqueLocal><Puerta>{children}</Puerta></ArranqueLocal>;
+  return <Puerta>{children}</Puerta>;
+}
+
+function Puerta({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const sesion = useSesion();
 
@@ -58,6 +66,9 @@ function FormAcceso() {
             <div>
               <h1 className="text-xl font-semibold tracking-tight">Mi Tiendita</h1>
               <p className="text-muted-foreground text-sm">Ingresa la contraseña para continuar</p>
+              {MODO_LOCAL && (
+                <p className="text-muted-foreground mt-1 text-xs">Si la cambiaste en Configuración del sistema en línea, es esa; si no, adm1234.</p>
+              )}
             </div>
           </div>
           <form

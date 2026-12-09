@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PuertaAcceso } from "@/components/auth/puerta-acceso";
 import { Toaster } from "@/components/ui/toast";
+import { MODO_LOCAL } from "@/lib/local";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -33,6 +34,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             __html: `(function(){try{if(localStorage.getItem("tema")==="oscuro")document.documentElement.classList.add("dark")}catch(e){}})()`,
           }}
         />
+        {/* App de celular: la API y la base de datos corren dentro de la app. */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- type="module" ya es diferido */}
+        {MODO_LOCAL && <script type="module" src="/local/api.js" />}
       </head>
       <body className="min-h-full flex flex-col">
         <PuertaAcceso>{children}</PuertaAcceso>

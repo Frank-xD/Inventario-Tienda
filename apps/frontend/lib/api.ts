@@ -1,6 +1,9 @@
 import { cerrarSesion, tokenActual } from "./sesion";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
+import { MODO_LOCAL, tiendaLocal } from "./local";
+
+/** En la app de celular (MODO_LOCAL) no hay servidor: rutas relativas a la API local. */
+export const API_URL = MODO_LOCAL ? "" : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001");
 
 /** Prisma serializa los NUMERIC como string. */
 export type Decimal = string;
@@ -170,7 +173,8 @@ export interface Anuncio {
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const esFormulario = init?.body instanceof FormData;
   const token = typeof window === "undefined" ? null : tokenActual();
-  const res = await fetch(`${API_URL}/api${path}`, {
+  const llamar = MODO_LOCAL ? (await tiendaLocal()).fetch : fetch;
+  const res = await llamar(`${API_URL}/api${path}`, {
     ...init,
     headers: {
       ...(esFormulario ? {} : { "Content-Type": "application/json" }),
@@ -194,6 +198,7 @@ export const enviar = <T>(metodo: "POST" | "PATCH" | "PUT" | "DELETE", path: str
   api<T>(path, { method: metodo, body: body === undefined ? undefined : JSON.stringify(body) });
 
 /** Convierte una ruta del backend ("/api/…") en URL absoluta. */
-export const urlApi = (ruta: string | null) => (ruta ? `${API_URL}${ruta}` : null);
+/** En la app de celular las fotos ya llegan como URL blob: (se dejan igual). */
+export const urlApi = (ruta: string | null) => (ruta ? (ruta.startsWith("blob:") ? ruta : `${API_URL}${ruta}`) : null);
 
 export const bs = new Intl.NumberFormat("es-BO", { style: "currency", currency: "BOB" });

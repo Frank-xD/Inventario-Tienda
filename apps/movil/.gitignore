@@ -1,0 +1,7 @@
+# Generados por scripts/build-api.mjs y build-web.mjs
+/.backend/
+/dist/
+/www/
+/prisma/
+/src/generated/
+/node_modules/

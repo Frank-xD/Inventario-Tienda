@@ -13,6 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toast";
 import { Campo, ErrorEnvio, EstadoCarga, Titulo, useEnvio } from "./comun";
+import { DatosCelular } from "@/components/local/datos-celular";
+import { MODO_LOCAL } from "@/lib/local";
 
 type IdNotif = "notifStock" | "notifVencimientos" | "notifProveedores" | "notifInfo";
 
@@ -35,6 +37,7 @@ export function Configuracion() {
       <EstadoCarga cargando={cfg.cargando} error={cfg.error} />
       {/* key: si otro dispositivo guarda cambios, el formulario se reinicia con ellos. */}
       {cfg.data && <FormConfiguracion key={JSON.stringify(cfg.data)} inicial={cfg.data} />}
+      {MODO_LOCAL && <DatosCelular />}
       <CambiarContrasena />
       <Apariencia />
     </>

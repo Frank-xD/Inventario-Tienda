@@ -1,0 +1,100 @@
+# Arma la app Android sin internet (apps/movil) y la publica como APK en
+# "Releases" del repositorio, lista para descargar e instalar en el celular.
+#
+# Firma: con los secretos ANDROID_KEYSTORE_BASE64 y ANDROID_KEYSTORE_PASSWORD
+# (ver apps/movil/README.md) el APK sale firmado siempre con la misma llave y
+# cada versión nueva se instala encima de la anterior sin perder los datos.
+# Sin esos secretos sale un APK "de prueba" (firma de depuración).
+name: App Android
+
+on:
+  push:
+    branches: [app-android]
+    paths:
+      - "apps/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/app-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write # crear el Release con el APK
+
+concurrency:
+  group: app-android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Armar la web de la app (frontend + API local)
+        run: pnpm --filter movil build
+
+      - name: Llave de firma
+        id: firma
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tienda.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/tienda.keystore" >> "$GITHUB_ENV"
+            echo "tipo=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Sin ANDROID_KEYSTORE_BASE64: se arma un APK de prueba (ver apps/movil/README.md)."
+            echo "tipo=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compilar APK
+        working-directory: apps/movil/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "${{ steps.firma.outputs.tipo }}" = "release" ]; then
+            ./gradlew --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/mi-tiendita-$VERSION_NAME.apk"
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/mi-tiendita-$VERSION_NAME-prueba.apk"
+          fi
+          ls -lh "$RUNNER_TEMP"/*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mi-tiendita-${{ env.VERSION_NAME }}
+          path: ${{ runner.temp }}/*.apk
+
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-v${{ env.VERSION_NAME }}
+          target_commitish: ${{ github.sha }}
+          name: Mi Tiendita ${{ env.VERSION_NAME }}${{ steps.firma.outputs.tipo == 'debug' && ' (prueba)' || '' }}
+          prerelease: ${{ steps.firma.outputs.tipo == 'debug' }}
+          files: ${{ runner.temp }}/*.apk
+          body: |
+            App Android sin internet de Mi Tiendita (rama `app-android`, commit ${{ github.sha }}).
+
+            **Instalar:** abre esta página en el celular, toca el `.apk` y acepta "Instalar apps desconocidas" para el navegador.
+            ${{ steps.firma.outputs.tipo == 'debug' && '⚠️ APK de prueba (firma de depuración): para pasar luego a la versión firmada hay que desinstalar. Haz un respaldo antes.' || 'Se instala encima de la versión anterior sin perder los datos.' }}
